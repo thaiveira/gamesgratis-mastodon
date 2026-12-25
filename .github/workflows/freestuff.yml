@@ -3,7 +3,8 @@ name: FreeStuff Mastodon
 on:
   schedule:
     - cron: "37 4,10,16,22 * * *" 
-
+  workflow_dispatch:
+  
 permissions:
   contents: write
 
