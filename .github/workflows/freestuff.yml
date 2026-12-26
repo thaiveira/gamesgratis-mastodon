@@ -27,7 +27,8 @@ jobs:
       - name: Rodar o bot
         timeout-minutes: 45
         env:
-          POST_INTERVAL_SECONDS: "900"   # 15 minutos
+          PYTHONUNBUFFERED: "1"
+          POST_INTERVAL_SECONDS: "30" 
           MAX_POSTS_PER_RUN: "2"
           MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
           MASTODON_ACCESS_TOKEN: ${{ secrets.MASTODON_ACCESS_TOKEN }}
