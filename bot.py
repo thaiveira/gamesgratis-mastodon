@@ -177,4 +177,5 @@ def main():
             print(f"  erro ao postar {g['title']}: {e}")
             status = e.response.status_code if e.response is not None else None
             if status in (401, 403, 429):
-                print("  servidor
+                print("  servidor recusou; parando até a próxima execução.")
+                break
