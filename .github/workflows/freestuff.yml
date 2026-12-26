@@ -2,11 +2,15 @@ name: FreeStuff Mastodon
 
 on:
   schedule:
-    - cron: "37 4,10,16,22 * * *" 
+    - cron: "37 4,10,16,22 * * *" # 01:37, 07:37, 13:37 e 19:37 em Brasília
   workflow_dispatch:
-  
+
 permissions:
   contents: write
+
+concurrency:
+  group: freestuff-mastodon
+  cancel-in-progress: false
 
 jobs:
   post:
@@ -21,13 +25,17 @@ jobs:
       - run: pip install requests
 
       - name: Rodar o bot
+        timeout-minutes: 45
         env:
+          POST_INTERVAL_SECONDS: "900"
+          MAX_POSTS_PER_RUN: "2"
           MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
           MASTODON_ACCESS_TOKEN: ${{ secrets.MASTODON_ACCESS_TOKEN }}
           MASTODON_VISIBILITY: public
         run: python bot.py
 
       - name: Salvar o que já foi enviado
+        if: always()
         run: |
           git config user.name "freestuff-bot"
           git config user.email "freestuff-bot@users.noreply.github.com"
