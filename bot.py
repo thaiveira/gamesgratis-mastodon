@@ -1,4 +1,5 @@
 """
+FreeStuff para Mastodon
 Fonte de dados: GamerPower API (https://www.gamerpower.com/api-read)
 """
 
@@ -6,23 +7,22 @@ import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
 
-
-MASTODON_URL = os.environ.get("MASTODON_INSTANCE", "").rstrip("/")  
+MASTODON_URL = os.environ.get("MASTODON_INSTANCE", "").rstrip("/")
 MASTODON_TOKEN = os.environ.get("MASTODON_ACCESS_TOKEN", "")
-VISIBILITY = os.environ.get("MASTODON_VISIBILITY", "public") 
+VISIBILITY = os.environ.get("MASTODON_VISIBILITY", "public")
 
 PLATFORMS = [p.strip() for p in os.environ.get("PLATFORMS", "").split(",") if p.strip()]
 
 FIRST_RUN_LIMIT = int(os.environ.get("FIRST_RUN_LIMIT", "5"))
+FIRST_RUN_MAX_AGE_DAYS = int(os.environ.get("FIRST_RUN_MAX_AGE_DAYS", "3"))
 
-POST_INTERVAL = int(os.environ.get("POST_INTERVAL_SECONDS", "900"))  
-MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "2"))
-
+POST_INTERVAL = int(os.environ.get("POST_INTERVAL_SECONDS", "60"))
+MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "3"))
 
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 
@@ -38,6 +38,7 @@ def load_state():
 def save_state(ids):
     STATE_FILE.write_text(json.dumps(sorted(ids)[-500:]))
 
+
 def fetch_giveaways():
     resp = requests.get(
         API_URL,
@@ -45,7 +46,7 @@ def fetch_giveaways():
         timeout=30,
     )
     if resp.status_code == 201 or not resp.text.strip():
-        return []  
+        return []  # a API responde 201 quando não há resultados
 
     resp.raise_for_status()
     active = [g for g in resp.json() if g.get("status") == "Active"]
@@ -58,6 +59,7 @@ def fetch_giveaways():
         active = [g for g in active if match(g)]
 
     return sorted(active, key=lambda g: g["id"])
+
 
 def format_end_date(raw):
     if not raw or raw == "N/A":
@@ -85,7 +87,7 @@ def build_toot(g):
         lines.append(f"⏳ Até {end}")
 
     lines += ["", g["open_giveaway_url"], "", "#JogosGrátis #FreeGames #GameDeals"]
-    return "\n".join(lines)  
+    return "\n".join(lines)  # limite padrão do Mastodon: 500 caracteres
 
 
 def upload_image(headers, image_url, alt):
@@ -143,6 +145,7 @@ def post_game(g):
         except requests.RequestException as e:
             print(f"  upload da imagem falhou ({e}), postando só texto...")
 
+    # evita post duplicado se houver nova tentativa
     headers["Idempotency-Key"] = f"freestuff-{g['id']}"
     requests.post(
         f"{MASTODON_URL}/api/v1/statuses",
@@ -150,6 +153,22 @@ def post_game(g):
         data=data,
         timeout=30,
     ).raise_for_status()
+
+def select_first_run_queue(new):
+    """Na primeira execução: só jogos recentes entram na fila; o resto é marcado como visto."""
+    limite = datetime.now() - timedelta(days=FIRST_RUN_MAX_AGE_DAYS)
+
+    def recente(g):
+        try:
+            return datetime.strptime(g["published_date"], "%Y-%m-%d %H:%M:%S") >= limite
+        except (KeyError, ValueError):
+            return False
+
+    fila = [g for g in new if recente(g)][-FIRST_RUN_LIMIT:]
+    ids_fila = {g["id"] for g in fila}
+    descartados = {g["id"] for g in new if g["id"] not in ids_fila}
+    return fila, descartados
+
 
 def main():
     if not DRY_RUN and (not MASTODON_URL or not MASTODON_TOKEN):
@@ -159,12 +178,15 @@ def main():
     giveaways = fetch_giveaways()
     new = [g for g in giveaways if g["id"] not in sent]
 
-    if first_run and len(new) > FIRST_RUN_LIMIT:
-        sent.update(g["id"] for g in new[:-FIRST_RUN_LIMIT])
-        new = new[-FIRST_RUN_LIMIT:]
+    if first_run:
+        new, descartados = select_first_run_queue(new)
+        sent.update(descartados)
 
+    # o que não entrar fica para a próxima execução
     batch = new[:MAX_POSTS_PER_RUN]
     print(f"{len(giveaways)} ativos, {len(new)} novos, {len(batch)} serão postados agora.")
+
+    failed = 0
 
     for i, g in enumerate(batch):
         try:
@@ -174,19 +196,23 @@ def main():
                 save_state(sent) 
             print(f"  postado: {g['title']}")
         except requests.RequestException as e:
+            failed += 1
             print(f"  erro ao postar {g['title']}: {e}")
             if e.response is not None:
                 print(f"  resposta do servidor: {e.response.text[:300]}")
             status = e.response.status_code if e.response is not None else None
-            if status in (401, 403, 429):
+            if status in (401, 403, 404, 429):
                 print("  servidor recusou; parando até a próxima execução.")
                 break
-                
+
         if i < len(batch) - 1 and not DRY_RUN:
             time.sleep(POST_INTERVAL)
 
     if not DRY_RUN:
         save_state(sent)
+
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
