@@ -175,6 +175,8 @@ def main():
             print(f"  postado: {g['title']}")
         except requests.RequestException as e:
             print(f"  erro ao postar {g['title']}: {e}")
+            if e.response is not None:
+                print(f"  resposta do servidor: {e.response.text[:300]}")
             status = e.response.status_code if e.response is not None else None
             if status in (401, 403, 429):
                 print("  servidor recusou; parando até a próxima execução.")
