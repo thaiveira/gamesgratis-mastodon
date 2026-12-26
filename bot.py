@@ -15,6 +15,8 @@ MASTODON_TOKEN = os.environ.get("MASTODON_ACCESS_TOKEN", "")
 VISIBILITY = os.environ.get("MASTODON_VISIBILITY", "unlisted")
 PLATFORMS = [p.strip() for p in os.environ.get("PLATFORMS", "").split(",") if p.strip()]
 FIRST_RUN_LIMIT = int(os.environ.get("FIRST_RUN_LIMIT", "5"))
+POST_INTERVAL = int(os.environ.get("POST_INTERVAL_SECONDS", "600")) 
+MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "3"))
 POST_INTERVAL_SECONDS = int(os.environ.get("POST_INTERVAL_SECONDS", "300"))
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 
@@ -149,10 +151,7 @@ def post_game(g):
 
 def main():
     if not DRY_RUN and (not MASTODON_URL or not MASTODON_TOKEN):
-        sys.exit(
-            "Defina MASTODON_INSTANCE e MASTODON_ACCESS_TOKEN "
-            "(ou use DRY_RUN=1)."
-        )
+        sys.exit("Defina MASTODON_INSTANCE e MASTODON_ACCESS_TOKEN (ou use DRY_RUN=1).")
 
     sent, first_run = load_state()
     giveaways = fetch_giveaways()
@@ -162,20 +161,26 @@ def main():
         sent.update(g["id"] for g in new[:-FIRST_RUN_LIMIT])
         new = new[-FIRST_RUN_LIMIT:]
 
-    print(f"{len(giveaways)} ativos, {len(new)} novos.")
+    # o que não couber agora fica para a próxima execução
+    batch = new[:MAX_POSTS_PER_RUN]
+    print(f"{len(giveaways)} ativos, {len(new)} novos, {len(batch)} serão postados agora.")
 
-    for i, g in enumerate(new):
+    for i, g in enumerate(batch):
         try:
             post_game(g)
             sent.add(g["id"])
+            if not DRY_RUN:
+                save_state(sent)  # salva a cada post
             print(f"  postado: {g['title']}")
-
-           
-            if i < len(new) - 1:
-                time.sleep(POST_INTERVAL_SECONDS)
-
         except requests.RequestException as e:
             print(f"  erro ao postar {g['title']}: {e}")
+            status = e.response.status_code if e.response is not None else None
+            if status in (401, 403, 429):
+                print("  servidor recusou; parando até a próxima execução.")
+                break
+
+        if i < len(batch) - 1 and not DRY_RUN:
+            time.sleep(POST_INTERVAL)
 
     if not DRY_RUN:
         save_state(sent)
