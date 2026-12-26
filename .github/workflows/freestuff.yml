@@ -28,8 +28,8 @@ jobs:
         timeout-minutes: 45
         env:
           PYTHONUNBUFFERED: "1"
-          POST_INTERVAL_SECONDS: "30" 
-          MAX_POSTS_PER_RUN: "2"
+          POST_INTERVAL_SECONDS: "60" 
+          MAX_POSTS_PER_RUN: "3"
           MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
           MASTODON_ACCESS_TOKEN: ${{ secrets.MASTODON_ACCESS_TOKEN }}
           MASTODON_VISIBILITY: public
