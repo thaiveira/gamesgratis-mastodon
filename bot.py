@@ -1,6 +1,7 @@
 """
 Fonte de dados: GamerPower API (https://www.gamerpower.com/api-read)
 """
+
 import json
 import os
 import sys
@@ -10,19 +11,23 @@ from pathlib import Path
 
 import requests
 
-MASTODON_URL = os.environ.get("MASTODON_INSTANCE", "").rstrip("/")
+
+MASTODON_URL = os.environ.get("MASTODON_INSTANCE", "").rstrip("/")  
 MASTODON_TOKEN = os.environ.get("MASTODON_ACCESS_TOKEN", "")
-VISIBILITY = os.environ.get("MASTODON_VISIBILITY", "unlisted")
+VISIBILITY = os.environ.get("MASTODON_VISIBILITY", "public") 
+
 PLATFORMS = [p.strip() for p in os.environ.get("PLATFORMS", "").split(",") if p.strip()]
+
 FIRST_RUN_LIMIT = int(os.environ.get("FIRST_RUN_LIMIT", "5"))
-POST_INTERVAL = int(os.environ.get("POST_INTERVAL_SECONDS", "600")) 
-MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "3"))
-POST_INTERVAL_SECONDS = int(os.environ.get("POST_INTERVAL_SECONDS", "300"))
+
+POST_INTERVAL = int(os.environ.get("POST_INTERVAL_SECONDS", "900"))  
+MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "2"))
+
+
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 
 STATE_FILE = Path(__file__).parent / "sent.json"
 API_URL = "https://www.gamerpower.com/api/giveaways"
-
 
 def load_state():
     if STATE_FILE.exists():
@@ -33,7 +38,6 @@ def load_state():
 def save_state(ids):
     STATE_FILE.write_text(json.dumps(sorted(ids)[-500:]))
 
-
 def fetch_giveaways():
     resp = requests.get(
         API_URL,
@@ -41,7 +45,7 @@ def fetch_giveaways():
         timeout=30,
     )
     if resp.status_code == 201 or not resp.text.strip():
-        return []  # A API responde 201 quando não há resultados.
+        return []  
 
     resp.raise_for_status()
     active = [g for g in resp.json() if g.get("status") == "Active"]
@@ -54,7 +58,6 @@ def fetch_giveaways():
         active = [g for g in active if match(g)]
 
     return sorted(active, key=lambda g: g["id"])
-
 
 def format_end_date(raw):
     if not raw or raw == "N/A":
@@ -82,7 +85,7 @@ def build_toot(g):
         lines.append(f"⏳ Até {end}")
 
     lines += ["", g["open_giveaway_url"], "", "#JogosGrátis #FreeGames #GameDeals"]
-    return "\n".join(lines)
+    return "\n".join(lines)  
 
 
 def upload_image(headers, image_url, alt):
@@ -106,7 +109,7 @@ def upload_image(headers, image_url, alt):
     r.raise_for_status()
     media = r.json()
 
-    if r.status_code == 202:
+    if r.status_code == 202: 
         for _ in range(10):
             time.sleep(2)
             check = requests.get(
@@ -148,7 +151,6 @@ def post_game(g):
         timeout=30,
     ).raise_for_status()
 
-
 def main():
     if not DRY_RUN and (not MASTODON_URL or not MASTODON_TOKEN):
         sys.exit("Defina MASTODON_INSTANCE e MASTODON_ACCESS_TOKEN (ou use DRY_RUN=1).")
@@ -161,7 +163,6 @@ def main():
         sent.update(g["id"] for g in new[:-FIRST_RUN_LIMIT])
         new = new[-FIRST_RUN_LIMIT:]
 
-    # o que não couber agora fica para a próxima execução
     batch = new[:MAX_POSTS_PER_RUN]
     print(f"{len(giveaways)} ativos, {len(new)} novos, {len(batch)} serão postados agora.")
 
@@ -170,21 +171,10 @@ def main():
             post_game(g)
             sent.add(g["id"])
             if not DRY_RUN:
-                save_state(sent)  # salva a cada post
+                save_state(sent) 
             print(f"  postado: {g['title']}")
         except requests.RequestException as e:
             print(f"  erro ao postar {g['title']}: {e}")
             status = e.response.status_code if e.response is not None else None
             if status in (401, 403, 429):
-                print("  servidor recusou; parando até a próxima execução.")
-                break
-
-        if i < len(batch) - 1 and not DRY_RUN:
-            time.sleep(POST_INTERVAL)
-
-    if not DRY_RUN:
-        save_state(sent)
-
-
-if __name__ == "__main__":
-    main()
+                print("  servidor
