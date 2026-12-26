@@ -179,3 +179,13 @@ def main():
             if status in (401, 403, 429):
                 print("  servidor recusou; parando até a próxima execução.")
                 break
+                
+        if i < len(batch) - 1 and not DRY_RUN:
+            time.sleep(POST_INTERVAL)
+
+    if not DRY_RUN:
+        save_state(sent)
+
+
+if __name__ == "__main__":
+    main()
